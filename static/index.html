@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Communicate — Gemini Web Plan → Antigravity Execute</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0%25' y1='100%25' x2='100%25' y2='0%25'%3E%3Cstop offset='0%25' stop-color='%233186FF'/%3E%3Cstop offset='42%25' stop-color='%2334A853'/%3E%3Cstop offset='66%25' stop-color='%23FBBC05'/%3E%3Cstop offset='100%25' stop-color='%23EA4335'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='50%25' y1='100%25' x2='50%25' y2='25%25'%3E%3Cstop offset='0%25' stop-color='%233186FF' stop-opacity='0.95'/%3E%3Cstop offset='65%25' stop-color='%233186FF' stop-opacity='0.35'/%3E%3Cstop offset='100%25' stop-color='%233186FF' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M 50 12 C 36 12, 27 54, 15 80 C 13 84, 16 88, 20 87 C 24 86, 33 63, 50 63 C 67 63, 76 86, 80 87 C 84 88, 87 84, 85 80 C 73 54, 64 12, 50 12 Z' fill='url(%23g1)'/%3E%3Cpath d='M 50 12 C 36 12, 27 54, 15 80 C 13 84, 16 88, 20 87 C 24 86, 33 63, 50 63 C 67 63, 76 86, 80 87 C 84 88, 87 84, 85 80 C 73 54, 64 12, 50 12 Z' fill='url(%23g2)'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">
+          <svg viewBox="0 0 100 100" width="28" height="28" aria-hidden="true">
+            <defs>
+              <linearGradient id="agy-arch-base" x1="10%" y1="90%" x2="90%" y2="10%">
+                <stop offset="0%" stop-color="#3186FF" />
+                <stop offset="38%" stop-color="#34A853" />
+                <stop offset="64%" stop-color="#FBBC05" />
+                <stop offset="100%" stop-color="#EA4335" />
+              </linearGradient>
+              <linearGradient id="agy-arch-blue" x1="50%" y1="100%" x2="50%" y2="20%">
+                <stop offset="0%" stop-color="#3186FF" stop-opacity="0.96" />
+                <stop offset="62%" stop-color="#3186FF" stop-opacity="0.35" />
+                <stop offset="100%" stop-color="#3186FF" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path d="M 50 12 C 36 12, 27 54, 15 80 C 13 84, 16 88, 20 87 C 24 86, 33 63, 50 63 C 67 63, 76 86, 80 87 C 84 88, 87 84, 85 80 C 73 54, 64 12, 50 12 Z" fill="url(#agy-arch-base)" />
+            <path d="M 50 12 C 36 12, 27 54, 15 80 C 13 84, 16 88, 20 87 C 24 86, 33 63, 50 63 C 67 63, 76 86, 80 87 C 84 88, 87 84, 85 80 C 73 54, 64 12, 50 12 Z" fill="url(#agy-arch-blue)" />
+          </svg>
+        </div>
+        <div>
+          <h1>Communicate Bridge</h1>
+          <p class="subtitle">Suy luận &amp; lên kế hoạch bên <strong>Gemini Web</strong> · Chỉ thực thi gọn bên <strong>Antigravity</strong></p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="agy-status" class="pill pill-muted">Đang kiểm tra agy...</span>
+        <button id="btn-open-gemini-top" class="btn btn-secondary" type="button">Mở Gemini Web</button>
+        <button id="btn-toggle-history" class="btn btn-secondary" type="button">Lịch sử (<span id="history-count">0</span>)</button>
+        <button id="btn-shutdown" class="btn btn-secondary btn-danger" type="button">Tắt App</button>
+      </div>
+    </header>
+
+    <div class="notice-banner">
+      <strong>Cách hoạt động an toàn với quota của bạn:</strong>
+      App chạy hoàn toàn cục bộ trên máy bạn, không can thiệp cookie hay đăng nhập tự động vào Google.
+      Bạn bấm 1 nút để đóng gói ngữ cảnh &amp; mở đúng tab <code>gemini.google.com</code> (dùng quota Gemini Web),
+      rồi bấm 1 nút để chuyển câu trả lời thành <code>EXECUTION_PLAN.md</code> tối giản đưa sang Antigravity thực thi (tiết kiệm 5h limit).
+    </div>
+
+    <!-- Project Bar -->
+    <section class="card project-bar">
+      <div class="project-row">
+        <label class="field-label" for="project-path">Thư mục dự án (Workspace)</label>
+        <div class="input-group">
+          <input id="project-path" type="text" placeholder="Ví dụ: C:\Users\admin\Projects\my-app (có thể để trống nếu chỉ dán tài liệu/log)" />
+          <button id="btn-browse" class="btn btn-secondary" type="button">Chọn thư mục...</button>
+          <button id="btn-scan" class="btn btn-primary" type="button">Quét dự án</button>
+        </div>
+      </div>
+      <div id="project-meta" class="project-meta hidden">
+        <span id="meta-file-count">0 files</span>
+        <span id="meta-git-status"></span>
+        <button id="btn-open-communicate-dir" class="btn btn-link" type="button">Mở thư mục .communicate</button>
+      </div>
+    </section>
+
+    <main class="workspace-grid">
+      <!-- STAGE 1 -->
+      <section class="card stage-card">
+        <div class="stage-header">
+          <span class="step-num">1</span>
+          <div>
+            <h2>Gemini Web — Suy nghĩ &amp; Lên kế hoạch</h2>
+            <p class="stage-desc">Đóng gói code, log lỗi hoặc tài liệu dài thành Prompt chuẩn đầu ra.</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="field-label">Chọn tác vụ suy luận</label>
+          <div id="mode-grid" class="mode-grid">
+            <button class="mode-btn active" data-mode="architecture" type="button">Giải pháp kiến trúc</button>
+            <button class="mode-btn" data-mode="explain" type="button">Giải thích code</button>
+            <button class="mode-btn" data-mode="long_doc" type="button">Đọc tài liệu dài</button>
+            <button class="mode-btn" data-mode="debug_log" type="button">Tìm bug từ log lỗi</button>
+            <button class="mode-btn" data-mode="ideate" type="button">Phác thảo ý tưởng</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="field-label" for="user-task">Yêu cầu / Câu hỏi chính</label>
+          <textarea id="user-task" rows="3" placeholder="Mô tả vấn đề bạn muốn Gemini Web phân tích và lên kế hoạch..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="field-label" for="extra-notes">Log lỗi / Tài liệu dài / Spec dán thêm (tùy chọn)</label>
+          <textarea id="extra-notes" rows="4" placeholder="Dán stack trace, log lỗi, hoặc nội dung tài liệu dài cần phân tích..."></textarea>
+        </div>
+
+        <!-- File selector -->
+        <div id="file-picker-box" class="file-picker hidden">
+          <div class="file-picker-head">
+            <span class="field-label">File code đính kèm (<span id="selected-count">0</span> đã chọn)</span>
+            <div class="file-picker-tools">
+              <input id="file-filter" type="text" placeholder="Lọc tên file..." />
+              <button id="btn-clear-files" class="btn btn-xs" type="button">Bỏ chọn</button>
+            </div>
+          </div>
+          <div id="file-list" class="file-list"></div>
+        </div>
+
+        <div class="checkbox-row">
+          <label><input id="chk-tree" type="checkbox" checked /> Kèm cây thư mục</label>
+          <label><input id="chk-diff" type="checkbox" /> Kèm <code>git diff</code></label>
+          <label><input id="chk-bundle" type="checkbox" /> Xuất file <code>GEMINI_CONTEXT.md</code> (để kéo thả vào Gemini Web khi code/tài liệu quá dài)</label>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-stage1-compile" class="btn btn-secondary" type="button">Tạo Prompt</button>
+          <button id="btn-stage1-go" class="btn btn-primary" type="button">Tạo + Copy + Mở Gemini Web</button>
+        </div>
+
+        <div class="output-block">
+          <div class="output-head">
+            <span>Prompt gửi Gemini Web</span>
+            <div class="output-meta">
+              <span id="stage1-stats">0 ký tự · ~0 tokens</span>
+              <button id="btn-copy-stage1" class="btn btn-xs" type="button">Copy</button>
+            </div>
+          </div>
+          <textarea id="stage1-output" rows="8" readonly placeholder="Prompt chuẩn hóa cho Gemini Web sẽ xuất hiện tại đây..."></textarea>
+          <p id="bundle-notice" class="hint hidden"></p>
+        </div>
+      </section>
+
+      <!-- STAGE 2 -->
+      <section class="card stage-card">
+        <div class="stage-header">
+          <span class="step-num step-num-accent">2</span>
+          <div>
+            <h2>Antigravity — Chỉ Thực Thi</h2>
+            <p class="stage-desc">Chắt lọc câu trả lời của Gemini Web thành lệnh sửa code gọn nhẹ, không suy luận vòng vo.</p>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-with-btn">
+            <label class="field-label" for="gemini-response">Dán câu trả lời / kế hoạch từ Gemini Web</label>
+            <button id="btn-paste-clipboard" class="btn btn-xs btn-accent" type="button">Lấy từ Clipboard</button>
+          </div>
+          <textarea id="gemini-response" rows="9" placeholder="Copy câu trả lời từ Gemini Web rồi bấm 'Lấy từ Clipboard' hoặc dán vào đây..."></textarea>
+        </div>
+
+        <div class="form-group two-col">
+          <div>
+            <label class="field-label" for="exec-style">Chế độ thực thi Antigravity</label>
+            <select id="exec-style">
+              <option value="strict">Strict — Bám đúng plan, giữ Low/Medium thinking (tiết kiệm nhất)</option>
+              <option value="verify">Execute &amp; Verify — Bám plan + chạy test/build đầy đủ</option>
+            </select>
+          </div>
+          <div class="align-end">
+            <label class="checkbox-inline">
+              <input id="chk-save-plan" type="checkbox" checked />
+              Lưu file <code>.communicate/EXECUTION_PLAN.md</code> vào dự án
+            </label>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-stage2-compile" class="btn btn-primary" type="button">Tạo &amp; Copy Lệnh Antigravity</button>
+          <button id="btn-run-agy" class="btn btn-secondary hidden" type="button">Mở agy CLI</button>
+        </div>
+
+        <div class="output-block">
+          <div class="output-head">
+            <span>Lệnh dán vào Antigravity</span>
+            <div class="output-meta">
+              <span id="stage2-stats">0 ký tự · ~0 tokens</span>
+              <button id="btn-copy-stage2" class="btn btn-xs" type="button">Copy</button>
+              <button id="btn-copy-standalone" class="btn btn-xs" type="button">Copy bản đầy đủ</button>
+            </div>
+          </div>
+          <textarea id="stage2-output" rows="6" readonly placeholder="Sau khi xử lý, chỉ cần copy đoạn lệnh siêu gọn này dán vào Antigravity..."></textarea>
+          <p id="stage2-status" class="hint hidden"></p>
+        </div>
+
+        <div class="output-block">
+          <div class="output-head">
+            <span>Xem trước nội dung <code>EXECUTION_PLAN.md</code></span>
+          </div>
+          <textarea id="stage2-preview" rows="6" readonly placeholder="Kế hoạch đã được cắt gọn phần giải thích thừa..."></textarea>
+        </div>
+      </section>
+    </main>
+
+    <!-- History Drawer -->
+    <aside id="history-drawer" class="history-drawer hidden">
+      <div class="history-head">
+        <h3>Lịch sử phiên Plan → Execute</h3>
+        <button id="btn-close-history" class="btn btn-xs" type="button">Đóng</button>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

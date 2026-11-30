@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+history/
+exports/
+.communicate/
+.DS_Store
+Thumbs.db
