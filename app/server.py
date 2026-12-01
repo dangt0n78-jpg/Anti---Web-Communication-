@@ -15,13 +15,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from app.context_collector import collect_selected_files, scan_project
+from app.context_collector import collect_context_bundle, scan_project
 from app.prompt_compiler import (
     WORKFLOW_MODES,
     compile_antigravity_brief,
     compile_gemini_plan_prompt,
 )
 from app.storage import SessionStorage
+from app.verifier import collect_git_delta, run_verify_command
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -90,12 +91,29 @@ def write_clipboard(text: str) -> None:
     _run_tk_helper(script, stdin_text=text, timeout=10)
 
 
+def _format_verify_output(verify_payload: dict | str | None) -> str:
+    if not verify_payload:
+        return ""
+    if isinstance(verify_payload, str):
+        return verify_payload.strip()
+    cmd = verify_payload.get("command", "")
+    rc = verify_payload.get("returncode", "")
+    stdout = str(verify_payload.get("stdout", "")).strip()
+    stderr = str(verify_payload.get("stderr", "")).strip()
+    parts = [f"Lệnh: `{cmd}` (exit code: {rc})"]
+    if stdout:
+        parts.append(f"**stdout:**\n```text\n{stdout}\n```")
+    if stderr:
+        parts.append(f"**stderr:**\n```text\n{stderr}\n```")
+    return "\n\n".join(parts)
+
+
 class CommunicateHandler(BaseHTTPRequestHandler):
-    server_version = "CommunicateBridge/1.0"
+    server_version = "CommunicateBridge/2.0"
     storage = SessionStorage(HISTORY_DIR)
 
     def log_message(self, format: str, *args: object) -> None:
-        return  # Keep console clean when launched from .bat/.pyw.
+        return
 
     def _send_json(self, payload: dict | list, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -228,35 +246,48 @@ class CommunicateHandler(BaseHTTPRequestHandler):
             if path == "/api/compile-stage1":
                 project_path = str(body.get("project_path", "")).strip()
                 mode = str(body.get("mode", "architecture")).strip()
+                context_mode = str(body.get("context_mode", "smart")).strip().lower()
                 user_task = str(body.get("user_task", ""))
                 extra_notes = str(body.get("extra_notes", ""))
+                verify_output = _format_verify_output(body.get("verify_output"))
                 selected_files = body.get("selected_files") or []
                 include_tree = bool(body.get("include_tree", True))
                 include_git_diff = bool(body.get("include_git_diff", False))
                 save_bundle_file = bool(body.get("save_bundle_file", False))
                 copy_to_clipboard = bool(body.get("copy_to_clipboard", False))
+                max_tokens = int(body.get("max_tokens") or 16000)
 
                 tree_text = ""
-                context_md = ""
+                outline_md = ""
+                files_md = ""
+                git_delta_md = ""
+                bundle_raw = ""
                 included_files: list[str] = []
                 skipped_files: list[str] = []
+                git_changed_files: list[str] = []
+                warnings: list[str] = []
 
                 if project_path:
-                    scan_data = scan_project(project_path)
-                    if include_tree:
-                        tree_text = scan_data["tree"]
-                    if selected_files or include_git_diff:
-                        collected = collect_selected_files(
-                            project_path,
-                            [str(f) for f in selected_files],
-                            include_git_diff=include_git_diff,
-                        )
-                        context_md = collected["context_markdown"]
-                        included_files = collected["included_files"]
-                        skipped_files = collected["skipped_files"]
+                    bundle = collect_context_bundle(
+                        project_path=project_path,
+                        context_mode=context_mode,
+                        selected_files=[str(f) for f in selected_files],
+                        include_tree=include_tree,
+                        include_git_diff=include_git_diff,
+                        max_tokens=max_tokens,
+                    )
+                    tree_text = bundle["tree"]
+                    outline_md = bundle["outline_markdown"]
+                    files_md = bundle["files_markdown"]
+                    git_delta_md = bundle["git_diff_markdown"]
+                    bundle_raw = bundle["context_markdown"]
+                    included_files = bundle["included_files"]
+                    skipped_files = bundle["skipped_files"]
+                    git_changed_files = bundle["git_changed_files"]
+                    warnings = bundle["warnings"]
 
                 bundle_path = ""
-                bundle_content = context_md or extra_notes.strip()
+                bundle_content = bundle_raw or extra_notes.strip()
                 if save_bundle_file and bundle_content:
                     if project_path:
                         bundle_dir = Path(project_path).expanduser().resolve() / ".communicate"
@@ -271,9 +302,13 @@ class CommunicateHandler(BaseHTTPRequestHandler):
                     mode=mode,
                     user_task=user_task,
                     project_tree=tree_text,
-                    context_markdown=context_md,
+                    outline_markdown=outline_md,
+                    context_markdown=files_md,
+                    git_delta_markdown=git_delta_md,
+                    verify_output_markdown=verify_output,
                     extra_notes=extra_notes,
                     use_bundle_file=bool(bundle_path),
+                    context_mode=context_mode,
                 )
 
                 if copy_to_clipboard:
@@ -283,8 +318,11 @@ class CommunicateHandler(BaseHTTPRequestHandler):
                     {
                         "ok": True,
                         **compiled,
+                        "context_mode": context_mode,
                         "included_files": included_files,
                         "skipped_files": skipped_files,
+                        "git_changed_files": git_changed_files,
+                        "warnings": warnings,
                         "bundle_path": bundle_path,
                     }
                 )
@@ -314,17 +352,54 @@ class CommunicateHandler(BaseHTTPRequestHandler):
                         {
                             "title": body.get("title") or str(body.get("user_task", ""))[:80] or "Plan -> Execute",
                             "mode": body.get("mode", "architecture"),
+                            "context_mode": body.get("context_mode", "smart"),
                             "project_path": project_path,
+                            "selected_files": body.get("selected_files") or [],
+                            "estimated_tokens": body.get("estimated_tokens") or compiled["estimated_tokens"],
                             "user_task": str(body.get("user_task", "")),
                             "stage1_prompt": str(body.get("stage1_prompt", "")),
                             "gemini_output": gemini_output,
                             "antigravity_prompt": compiled["antigravity_prompt"],
+                            "handoff_prompt": compiled["handoff_prompt"],
                             "standalone_prompt": compiled["standalone_prompt"],
                             "saved_plan_path": compiled["saved_plan_path"],
+                            "last_verify": body.get("last_verify"),
                         }
                     )
 
                 self._send_json({"ok": True, **compiled, "session": session_record})
+                return
+
+            if path == "/api/handoff":
+                gemini_output = str(body.get("gemini_output", ""))
+                project_path = str(body.get("project_path", "")).strip()
+                strict_mode = bool(body.get("strict_mode", True))
+                save_to_project = bool(body.get("save_to_project", True))
+                copy_to_clipboard = bool(body.get("copy_to_clipboard", False))
+                execution_style = "strict" if strict_mode else "verify"
+
+                compiled = compile_antigravity_brief(
+                    gemini_output=gemini_output,
+                    project_path=project_path,
+                    execution_style=execution_style,
+                    save_to_project=save_to_project,
+                )
+
+                if copy_to_clipboard:
+                    write_clipboard(compiled["handoff_prompt"])
+
+                self._send_json({"ok": True, **compiled})
+                return
+
+            if path == "/api/verify":
+                project_path = str(body.get("project_path") or body.get("repo_path") or "").strip()
+                if not project_path:
+                    raise ValueError("Vui lòng chọn thư mục dự án trước khi chạy Verify.")
+                command = str(body.get("command", "")).strip()
+                timeout_sec = int(body.get("timeout_sec") or 45)
+                verify_res = run_verify_command(project_path, command, timeout_sec=timeout_sec)
+                git_delta = collect_git_delta(project_path)
+                self._send_json({**verify_res, "git_delta": git_delta})
                 return
 
             if path == "/api/shutdown":

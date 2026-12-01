@@ -1,8 +1,10 @@
 const state = {
   mode: "architecture",
   scannedFiles: [],
+  gitChangedFiles: [],
   selectedFiles: new Set(),
   standalonePrompt: "",
+  lastVerifyResult: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +50,30 @@ async function copyText(text, successMsg = "Đã copy vào clipboard!") {
       body: JSON.stringify({ text }),
     });
     showToast(successMsg);
+  }
+}
+
+function updateTokenBudget(estimatedTokens, maxTokens, warnings = []) {
+  const budget = Math.max(1000, Number(maxTokens) || 16000);
+  const tokens = Math.max(0, Number(estimatedTokens) || 0);
+  const pct = Math.round((tokens / budget) * 100);
+  const clampedPct = Math.min(100, pct);
+
+  const fill = $("token-budget-fill");
+  fill.style.width = `${clampedPct}%`;
+  fill.classList.remove("warn", "over");
+  if (pct >= 100) fill.classList.add("over");
+  else if (pct >= 80) fill.classList.add("warn");
+
+  $("token-budget-label").textContent = `${tokens.toLocaleString()} / ${budget.toLocaleString()} tokens (${pct}%)`;
+
+  const warnBox = $("stage1-warnings");
+  if (warnings && warnings.length) {
+    warnBox.textContent = warnings.join(" ");
+    warnBox.classList.remove("hidden");
+  } else {
+    warnBox.textContent = "";
+    warnBox.classList.add("hidden");
   }
 }
 
@@ -102,12 +128,16 @@ async function scanProject() {
       body: JSON.stringify({ project_path: projectPath }),
     });
     state.scannedFiles = data.files || [];
+    state.gitChangedFiles = data.git_changed_files || [];
     state.selectedFiles.clear();
     $("project-path").value = data.project_path;
     $("meta-file-count").textContent = `${data.total_scanned} file văn bản`;
-    $("meta-git-status").textContent = data.git_status
-      ? `Git: có ${data.git_status.split("\n").length} thay đổi`
-      : "Git: sạch / không dùng git";
+    $("meta-git-status").textContent = state.gitChangedFiles.length
+      ? `Git: ${state.gitChangedFiles.length} file đang thay đổi`
+      : data.is_git_repo
+      ? "Git: sạch"
+      : "Không dùng git";
+    $("btn-select-git-changed").textContent = `Chọn file Git changed (${state.gitChangedFiles.length})`;
     $("project-meta").classList.remove("hidden");
     $("file-picker-box").classList.remove("hidden");
     renderFileList();
@@ -119,10 +149,13 @@ async function scanProject() {
 
 async function compileStage1({ openGemini = false, copyResult = false } = {}) {
   const projectPath = $("project-path").value.trim();
+  const contextMode = $("context-mode").value;
+  const maxTokens = Number($("max-tokens").value) || 16000;
   const userTask = $("user-task").value;
   const extraNotes = $("extra-notes").value;
   const includeTree = $("chk-tree").checked;
-  const includeGitDiff = $("chk-diff").checked;
+  const includeGitDiff = $("chk-diff").checked || $("chk-attach-verify").checked;
+  const attachVerify = $("chk-attach-verify").checked;
   const saveBundleFile = $("chk-bundle").checked;
 
   try {
@@ -131,8 +164,11 @@ async function compileStage1({ openGemini = false, copyResult = false } = {}) {
       body: JSON.stringify({
         project_path: projectPath,
         mode: state.mode,
+        context_mode: contextMode,
+        max_tokens: maxTokens,
         user_task: userTask,
         extra_notes: extraNotes,
+        verify_output: attachVerify ? state.lastVerifyResult : null,
         selected_files: Array.from(state.selectedFiles),
         include_tree: includeTree,
         include_git_diff: includeGitDiff,
@@ -142,7 +178,9 @@ async function compileStage1({ openGemini = false, copyResult = false } = {}) {
     });
 
     $("stage1-output").value = data.prompt;
-    $("stage1-stats").textContent = `${data.char_count.toLocaleString()} ký tự · ~${data.approx_tokens.toLocaleString()} tokens`;
+    const estTokens = data.estimated_tokens ?? data.approx_tokens ?? 0;
+    $("stage1-stats").textContent = `${data.char_count.toLocaleString()} ký tự · ~${estTokens.toLocaleString()} tokens`;
+    updateTokenBudget(estTokens, maxTokens, data.warnings || []);
 
     const bundleNotice = $("bundle-notice");
     if (data.bundle_path) {
@@ -186,15 +224,33 @@ async function compileStage2() {
         copy_to_clipboard: false,
         save_history: true,
         mode: state.mode,
+        context_mode: $("context-mode").value,
+        selected_files: Array.from(state.selectedFiles),
+        estimated_tokens: Number($("max-tokens").value) || 0,
+        last_verify: state.lastVerifyResult,
         user_task: $("user-task").value,
         stage1_prompt: $("stage1-output").value,
       }),
     });
 
     state.standalonePrompt = data.standalone_prompt;
-    $("stage2-output").value = data.antigravity_prompt;
+    $("stage2-output").value = data.handoff_prompt || data.antigravity_prompt;
     $("stage2-preview").value = data.extracted_plan_markdown;
-    $("stage2-stats").textContent = `${data.char_count.toLocaleString()} ký tự · ~${data.approx_tokens.toLocaleString()} tokens`;
+    const tokens = data.estimated_tokens ?? data.approx_tokens ?? 0;
+    $("stage2-stats").textContent = `${data.char_count.toLocaleString()} ký tự · ~${tokens.toLocaleString()} tokens`;
+
+    const qualityWarn = $("plan-quality-warning");
+    if (data.missing_sections && data.missing_sections.length) {
+      qualityWarn.textContent = `Cảnh báo chất lượng Plan — còn thiếu mục: ${data.missing_sections.join(", ")}. Nên yêu cầu Gemini Web bổ sung để Antigravity không tự dò lại.`;
+      qualityWarn.classList.remove("hidden");
+    } else {
+      qualityWarn.textContent = "";
+      qualityWarn.classList.add("hidden");
+    }
+
+    if (data.suggested_verify_cmd) {
+      $("verify-cmd").value = data.suggested_verify_cmd;
+    }
 
     const status = $("stage2-status");
     const markerInfo = data.used_structured_markers
@@ -204,9 +260,60 @@ async function compileStage2() {
     status.textContent = markerInfo + pathInfo;
     status.classList.remove("hidden");
 
-    await copyText(data.antigravity_prompt, "Đã tạo & copy lệnh gửi Antigravity!");
+    await copyText($("stage2-output").value, "Đã trích xuất & copy Antigravity Handoff!");
     await loadHistory();
   } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function runVerify() {
+  const projectPath = $("project-path").value.trim();
+  const command = $("verify-cmd").value.trim();
+  if (!projectPath) {
+    showToast("Vui lòng chọn thư mục dự án trước khi chạy Verify.");
+    return;
+  }
+  if (!command) {
+    showToast("Vui lòng nhập lệnh Verify.");
+    return;
+  }
+
+  const pill = $("verify-status-pill");
+  pill.textContent = "Đang chạy...";
+  pill.className = "pill pill-warn";
+
+  try {
+    const res = await fetch("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project_path: projectPath, command }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "Chạy Verify thất bại.");
+    }
+
+    state.lastVerifyResult = data;
+    const outputParts = [
+      `Command: ${data.command} | Exit code: ${data.returncode} | ${data.duration_ms} ms`,
+    ];
+    if (data.stdout) outputParts.push(`--- STDOUT ---\n${data.stdout}`);
+    if (data.stderr) outputParts.push(`--- STDERR ---\n${data.stderr}`);
+    $("verify-output").value = outputParts.join("\n\n");
+
+    if (data.ok) {
+      pill.textContent = `PASS (${data.duration_ms} ms)`;
+      pill.className = "pill pill-ok";
+      showToast("Verify PASS!");
+    } else {
+      pill.textContent = `FAIL (exit ${data.returncode})`;
+      pill.className = "pill pill-fail";
+      showToast("Verify FAIL — có thể bấm đính kèm lỗi về Bước 1.");
+    }
+  } catch (err) {
+    pill.textContent = "Lỗi chạy lệnh";
+    pill.className = "pill pill-fail";
     showToast(err.message);
   }
 }
@@ -233,7 +340,7 @@ async function loadHistory() {
       h4.textContent = s.title || "Phiên làm việc";
 
       const p = document.createElement("p");
-      p.textContent = `${s.mode || ""} · ${timeStr}${s.project_path ? " · " + s.project_path : ""}`;
+      p.textContent = `${s.mode || ""} · ${s.context_mode || "smart"} · ${timeStr}${s.project_path ? " · " + s.project_path : ""}`;
 
       const actions = document.createElement("div");
       actions.className = "history-actions";
@@ -247,8 +354,10 @@ async function loadHistory() {
         $("user-task").value = s.user_task || "";
         $("stage1-output").value = s.stage1_prompt || "";
         $("gemini-response").value = s.gemini_output || "";
-        $("stage2-output").value = s.antigravity_prompt || "";
+        $("stage2-output").value = s.handoff_prompt || s.antigravity_prompt || "";
         state.standalonePrompt = s.standalone_prompt || "";
+        if (s.context_mode) $("context-mode").value = s.context_mode;
+        if (s.last_verify) state.lastVerifyResult = s.last_verify;
         $("history-drawer").classList.add("hidden");
         showToast("Đã nạp lại phiên cũ.");
       });
@@ -310,6 +419,22 @@ async function init() {
 
   $("btn-scan").addEventListener("click", scanProject);
   $("file-filter").addEventListener("input", renderFileList);
+  $("btn-select-git-changed").addEventListener("click", () => {
+    if (!state.gitChangedFiles.length) {
+      showToast("Không có file Git nào đang thay đổi.");
+      return;
+    }
+    const available = new Set(state.scannedFiles.map((f) => f.rel_path));
+    let added = 0;
+    for (const f of state.gitChangedFiles) {
+      if (available.has(f)) {
+        state.selectedFiles.add(f);
+        added += 1;
+      }
+    }
+    renderFileList();
+    showToast(`Đã chọn ${added} file đang thay đổi trên Git.`);
+  });
   $("btn-clear-files").addEventListener("click", () => {
     state.selectedFiles.clear();
     renderFileList();
@@ -363,6 +488,24 @@ async function init() {
   $("btn-copy-standalone").addEventListener("click", () =>
     copyText(state.standalonePrompt || $("stage2-preview").value, "Đã copy bản đầy đủ!")
   );
+
+  $("btn-run-verify").addEventListener("click", runVerify);
+  $("btn-attach-verify-loop").addEventListener("click", async () => {
+    if (!state.lastVerifyResult) {
+      showToast("Chưa có kết quả Verify. Hãy bấm Chạy Verify trước.");
+      return;
+    }
+    $("chk-attach-verify").checked = true;
+    $("chk-diff").checked = true;
+    document.querySelectorAll(".mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === "debug_log");
+    });
+    state.mode = "debug_log";
+    if (!$("user-task").value.trim()) {
+      $("user-task").value = "Kiểm tra lỗi Verify và Git diff đính kèm, xác định nguyên nhân gốc và xuất kế hoạch sửa gọn.";
+    }
+    await compileStage1({ openGemini: false, copyResult: true });
+  });
 
   $("btn-run-agy").addEventListener("click", async () => {
     try {

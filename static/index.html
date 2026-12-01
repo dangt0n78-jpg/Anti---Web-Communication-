@@ -32,7 +32,7 @@
         </div>
         <div>
           <h1>Communicate Bridge</h1>
-          <p class="subtitle">Suy luận &amp; lên kế hoạch bên <strong>Gemini Web</strong> · Chỉ thực thi gọn bên <strong>Antigravity</strong></p>
+          <p class="subtitle">Zero-Discovery Bridge: Lên kế hoạch bên <strong>Gemini Web</strong> · Thực thi kỷ luật bên <strong>Antigravity</strong></p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -44,10 +44,9 @@
     </header>
 
     <div class="notice-banner">
-      <strong>Cách hoạt động an toàn với quota của bạn:</strong>
-      App chạy hoàn toàn cục bộ trên máy bạn, không can thiệp cookie hay đăng nhập tự động vào Google.
-      Bạn bấm 1 nút để đóng gói ngữ cảnh &amp; mở đúng tab <code>gemini.google.com</code> (dùng quota Gemini Web),
-      rồi bấm 1 nút để chuyển câu trả lời thành <code>EXECUTION_PLAN.md</code> tối giản đưa sang Antigravity thực thi (tiết kiệm 5h limit).
+      <strong>Kiến trúc Zero-Discovery Bridge:</strong>
+      App tự tạo bản đồ Symbol (Outline) + đánh số dòng <code>L0001:</code> + kiểm soát Token Budget gửi sang <code>gemini.google.com</code>,
+      rồi gắn <strong>Usage-Saver Guardrails</strong> vào <code>EXECUTION_PLAN.md</code> để Antigravity sửa thẳng đúng file, không dò lại repo gây tốn 5h limit.
     </div>
 
     <!-- Project Bar -->
@@ -74,7 +73,7 @@
           <span class="step-num">1</span>
           <div>
             <h2>Gemini Web — Suy nghĩ &amp; Lên kế hoạch</h2>
-            <p class="stage-desc">Đóng gói code, log lỗi hoặc tài liệu dài thành Prompt chuẩn đầu ra.</p>
+            <p class="stage-desc">Nén ngữ cảnh đa tầng (Tree + Symbol Outline + File đánh số dòng) với Token Budget.</p>
           </div>
         </div>
 
@@ -86,6 +85,21 @@
             <button class="mode-btn" data-mode="long_doc" type="button">Đọc tài liệu dài</button>
             <button class="mode-btn" data-mode="debug_log" type="button">Tìm bug từ log lỗi</button>
             <button class="mode-btn" data-mode="ideate" type="button">Phác thảo ý tưởng</button>
+          </div>
+        </div>
+
+        <div class="context-controls">
+          <div>
+            <label class="field-label" for="context-mode">Chế độ đóng gói ngữ cảnh (Context Mode)</label>
+            <select id="context-mode">
+              <option value="smart">Smart — Cây + Outline (AST/Regex) + File chọn có số dòng</option>
+              <option value="outline">Outline Only — Chỉ Cây + Bản đồ Symbol (siêu tiết kiệm)</option>
+              <option value="full">Full Selected — Chỉ nội dung file chọn (có số dòng L0001:)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="max-tokens">Ngân sách Token (Token Budget)</label>
+            <input id="max-tokens" type="number" value="16000" min="1000" max="200000" step="1000" />
           </div>
         </div>
 
@@ -102,9 +116,10 @@
         <!-- File selector -->
         <div id="file-picker-box" class="file-picker hidden">
           <div class="file-picker-head">
-            <span class="field-label">File code đính kèm (<span id="selected-count">0</span> đã chọn)</span>
+            <span class="field-label">File code trọng tâm (<span id="selected-count">0</span> đã chọn)</span>
             <div class="file-picker-tools">
               <input id="file-filter" type="text" placeholder="Lọc tên file..." />
+              <button id="btn-select-git-changed" class="btn btn-xs btn-accent" type="button">Chọn file Git changed</button>
               <button id="btn-clear-files" class="btn btn-xs" type="button">Bỏ chọn</button>
             </div>
           </div>
@@ -114,12 +129,24 @@
         <div class="checkbox-row">
           <label><input id="chk-tree" type="checkbox" checked /> Kèm cây thư mục</label>
           <label><input id="chk-diff" type="checkbox" /> Kèm <code>git diff</code></label>
-          <label><input id="chk-bundle" type="checkbox" /> Xuất file <code>GEMINI_CONTEXT.md</code> (để kéo thả vào Gemini Web khi code/tài liệu quá dài)</label>
+          <label><input id="chk-attach-verify" type="checkbox" /> Đính kèm lỗi Verify + Git Diff vào prompt tiếp theo</label>
+          <label><input id="chk-bundle" type="checkbox" /> Xuất file <code>GEMINI_CONTEXT.md</code> (kéo thả khi quá dài)</label>
         </div>
 
         <div class="action-row">
           <button id="btn-stage1-compile" class="btn btn-secondary" type="button">Tạo Prompt</button>
           <button id="btn-stage1-go" class="btn btn-primary" type="button">Tạo + Copy + Mở Gemini Web</button>
+        </div>
+
+        <div class="budget-box">
+          <div class="budget-head">
+            <span>Token Budget</span>
+            <span id="token-budget-label">0 / 16,000 tokens (0%)</span>
+          </div>
+          <div class="budget-track">
+            <div id="token-budget-fill" class="budget-fill" style="width: 0%"></div>
+          </div>
+          <div id="stage1-warnings" class="warning-list hidden"></div>
         </div>
 
         <div class="output-block">
@@ -140,8 +167,8 @@
         <div class="stage-header">
           <span class="step-num step-num-accent">2</span>
           <div>
-            <h2>Antigravity — Chỉ Thực Thi</h2>
-            <p class="stage-desc">Chắt lọc câu trả lời của Gemini Web thành lệnh sửa code gọn nhẹ, không suy luận vòng vo.</p>
+            <h2>Antigravity Handoff &amp; Verify Loop</h2>
+            <p class="stage-desc">Trích xuất Plan chuẩn, gắn Usage-Saver Guardrails và chạy kiểm thử cục bộ.</p>
           </div>
         </div>
 
@@ -150,14 +177,14 @@
             <label class="field-label" for="gemini-response">Dán câu trả lời / kế hoạch từ Gemini Web</label>
             <button id="btn-paste-clipboard" class="btn btn-xs btn-accent" type="button">Lấy từ Clipboard</button>
           </div>
-          <textarea id="gemini-response" rows="9" placeholder="Copy câu trả lời từ Gemini Web rồi bấm 'Lấy từ Clipboard' hoặc dán vào đây..."></textarea>
+          <textarea id="gemini-response" rows="8" placeholder="Copy câu trả lời từ Gemini Web rồi bấm 'Lấy từ Clipboard' hoặc dán vào đây..."></textarea>
         </div>
 
         <div class="form-group two-col">
           <div>
             <label class="field-label" for="exec-style">Chế độ thực thi Antigravity</label>
             <select id="exec-style">
-              <option value="strict">Strict — Bám đúng plan, giữ Low/Medium thinking (tiết kiệm nhất)</option>
+              <option value="strict">Strict — Gắn Usage-Saver Guardrails (khuyên dùng)</option>
               <option value="verify">Execute &amp; Verify — Bám plan + chạy test/build đầy đủ</option>
             </select>
           </div>
@@ -170,20 +197,22 @@
         </div>
 
         <div class="action-row">
-          <button id="btn-stage2-compile" class="btn btn-primary" type="button">Tạo &amp; Copy Lệnh Antigravity</button>
+          <button id="btn-stage2-compile" class="btn btn-primary" type="button">Trích xuất &amp; Tối ưu cho Antigravity</button>
           <button id="btn-run-agy" class="btn btn-secondary hidden" type="button">Mở agy CLI</button>
         </div>
 
+        <div id="plan-quality-warning" class="warn-banner hidden"></div>
+
         <div class="output-block">
           <div class="output-head">
-            <span>Lệnh dán vào Antigravity</span>
+            <span>Antigravity Handoff Prompt (đã gắn Guardrails)</span>
             <div class="output-meta">
               <span id="stage2-stats">0 ký tự · ~0 tokens</span>
-              <button id="btn-copy-stage2" class="btn btn-xs" type="button">Copy</button>
+              <button id="btn-copy-stage2" class="btn btn-xs" type="button">Copy Handoff</button>
               <button id="btn-copy-standalone" class="btn btn-xs" type="button">Copy bản đầy đủ</button>
             </div>
           </div>
-          <textarea id="stage2-output" rows="6" readonly placeholder="Sau khi xử lý, chỉ cần copy đoạn lệnh siêu gọn này dán vào Antigravity..."></textarea>
+          <textarea id="stage2-output" rows="5" readonly placeholder="Sau khi trích xuất, copy lệnh siêu gọn này dán thẳng vào Antigravity..."></textarea>
           <p id="stage2-status" class="hint hidden"></p>
         </div>
 
@@ -191,7 +220,26 @@
           <div class="output-head">
             <span>Xem trước nội dung <code>EXECUTION_PLAN.md</code></span>
           </div>
-          <textarea id="stage2-preview" rows="6" readonly placeholder="Kế hoạch đã được cắt gọn phần giải thích thừa..."></textarea>
+          <textarea id="stage2-preview" rows="5" readonly placeholder="Kế hoạch đã được tách gọn kèm Guardrails..."></textarea>
+        </div>
+
+        <!-- Local Verify & Debug Loop -->
+        <div class="verify-panel">
+          <div class="verify-head">
+            <div>
+              <h3>Verify &amp; Debug Loop (Cục bộ)</h3>
+              <p class="stage-desc">Chạy test/lint ngay tại đây; nếu lỗi, đẩy thẳng log + diff về Gemini Web thay vì để Antigravity tự mò.</p>
+            </div>
+            <span id="verify-status-pill" class="pill pill-muted">Chưa chạy</span>
+          </div>
+          <div class="input-group">
+            <input id="verify-cmd" type="text" placeholder="Ví dụ: python -m unittest discover -s tests -v (hoặc pytest tests/test_communicate.py)" />
+            <button id="btn-run-verify" class="btn btn-secondary" type="button">Chạy Verify</button>
+          </div>
+          <div class="action-row">
+            <button id="btn-attach-verify-loop" class="btn btn-xs btn-accent" type="button">Đính kèm lỗi Verify + Git Diff vào Bước 1</button>
+          </div>
+          <textarea id="verify-output" rows="5" readonly placeholder="Log stdout/stderr và thời gian chạy kiểm tra sẽ hiển thị tại đây..."></textarea>
         </div>
       </section>
     </main>

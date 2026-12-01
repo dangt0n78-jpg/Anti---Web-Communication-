@@ -1,4 +1,4 @@
-"""JSON file-based history storage for Plan -> Execute sessions."""
+"""JSON file-based history storage with backwards-compatible metadata fields."""
 
 from __future__ import annotations
 
@@ -9,6 +9,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
+
+
+def _normalize_session(raw: dict) -> dict:
+    """Ensure older session files load cleanly alongside Zero-Discovery Bridge metadata."""
+    return {
+        "id": raw.get("id", ""),
+        "created_at": raw.get("created_at", ""),
+        "title": raw.get("title", "Phiên làm việc chưa đặt tên"),
+        "mode": raw.get("mode", "architecture"),
+        "context_mode": raw.get("context_mode", "smart"),
+        "project_path": raw.get("project_path", ""),
+        "selected_files": list(raw.get("selected_files") or []),
+        "estimated_tokens": int(raw.get("estimated_tokens") or 0),
+        "user_task": raw.get("user_task", ""),
+        "stage1_prompt": raw.get("stage1_prompt", ""),
+        "gemini_output": raw.get("gemini_output", ""),
+        "antigravity_prompt": raw.get("antigravity_prompt", ""),
+        "handoff_prompt": raw.get("handoff_prompt") or raw.get("antigravity_prompt", ""),
+        "standalone_prompt": raw.get("standalone_prompt", ""),
+        "saved_plan_path": raw.get("saved_plan_path", ""),
+        "last_verify": raw.get("last_verify"),
+    }
 
 
 class SessionStorage:
@@ -25,18 +47,25 @@ class SessionStorage:
 
     def save_session(self, payload: dict) -> dict:
         session_id = payload.get("id") or datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
+        antigravity_prompt = payload.get("antigravity_prompt", "")
+        handoff_prompt = payload.get("handoff_prompt") or antigravity_prompt
         record = {
             "id": session_id,
             "created_at": payload.get("created_at") or datetime.now(timezone.utc).isoformat(),
             "title": (payload.get("title") or "Phiên làm việc chưa đặt tên").strip()[:120],
             "mode": payload.get("mode", "architecture"),
+            "context_mode": payload.get("context_mode", "smart"),
             "project_path": payload.get("project_path", ""),
+            "selected_files": list(payload.get("selected_files") or []),
+            "estimated_tokens": int(payload.get("estimated_tokens") or 0),
             "user_task": payload.get("user_task", ""),
             "stage1_prompt": payload.get("stage1_prompt", ""),
             "gemini_output": payload.get("gemini_output", ""),
-            "antigravity_prompt": payload.get("antigravity_prompt", ""),
+            "antigravity_prompt": antigravity_prompt,
+            "handoff_prompt": handoff_prompt,
             "standalone_prompt": payload.get("standalone_prompt", ""),
             "saved_plan_path": payload.get("saved_plan_path", ""),
+            "last_verify": payload.get("last_verify"),
         }
         target = self._path_for(session_id)
         target.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -47,7 +76,7 @@ class SessionStorage:
         for path in sorted(self.history_dir.glob("*.json"), reverse=True):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                items.append(data)
+                items.append(_normalize_session(data))
             except (OSError, json.JSONDecodeError):
                 continue
             if len(items) >= limit:
@@ -59,7 +88,8 @@ class SessionStorage:
         target = self._path_for(session_id)
         if not target.is_file():
             return None
-        return json.loads(target.read_text(encoding="utf-8"))
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        return _normalize_session(raw)
 
     def delete_session(self, session_id: str) -> bool:
         target = self._path_for(session_id)
